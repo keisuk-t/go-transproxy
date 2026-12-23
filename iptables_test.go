@@ -194,6 +194,28 @@ func TestIPTablesDoesNotInsertWhenStaleRuleCheckOrDeleteFails(t *testing.T) {
 	}
 }
 
+func TestIPTablesRollbackRecoversFromFDPressure(t *testing.T) {
+	first := redirect(PREROUTING, "tcp", 3129, "--dport", "80")
+	second := redirect(PREROUTING, "tcp", 3130, "--dport", "443")
+	backend := &fakeIPTables{failOnInsert: strings.Join(second, " ")}
+	attempts, releases := 0, 0
+	backend.deleteError = func(string) error {
+		attempts++
+		if releases == 0 {
+			return syscall.EMFILE
+		}
+		return nil
+	}
+	tables := &IPTables{iptables: backend, rules: [][]string{first, second}}
+	err := tables.StartWithFDRecovery(func() { releases++ })
+	if err == nil || !strings.Contains(err.Error(), "test insert failure") || strings.Contains(err.Error(), "rollback") {
+		t.Fatalf("expected only the insertion error, got %v", err)
+	}
+	if attempts != 2 || releases != 1 || len(backend.rules) != 0 || len(tables.applied) != 0 {
+		t.Fatalf("rollback attempts=%d releases=%d remaining=%v applied=%v", attempts, releases, backend.rules, tables.applied)
+	}
+}
+
 func TestIPTablesReportsFailedRollback(t *testing.T) {
 	first := redirect(PREROUTING, "udp", 3131, "--dport", "53")
 	second := redirect(PREROUTING, "tcp", 3131, "--dport", "53")

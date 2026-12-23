@@ -1,6 +1,7 @@
 package transproxy
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/miekg/dns"
@@ -59,6 +60,22 @@ func TestDNSProxyRoutesUpdatesOnlyToPrivateDNS(t *testing.T) {
 				}
 			default:
 				t.Fatal("private upstream did not receive the update")
+			}
+
+			large := new(dns.Msg).SetUpdate("internal.test.")
+			large.SetEdns0(1232, false)
+			large.Insert([]dns.RR{&dns.TXT{
+				Hdr: dns.RR_Header{Name: "txt.internal.test.", Rrtype: dns.TypeTXT, Ttl: 60},
+				Txt: []string{strings.Repeat("x", 200), strings.Repeat("y", 200), strings.Repeat("z", 200)},
+			}})
+			exchange(large, dns.RcodeSuccess)
+			select {
+			case received := <-privateRequests:
+				if len(received.Ns) != 1 || received.Ns[0].String() != large.Ns[0].String() {
+					t.Fatalf("incomplete UPDATE at private upstream: %v", received)
+				}
+			default:
+				t.Fatal("private upstream did not receive large UPDATE")
 			}
 
 			exchange(new(dns.Msg).SetUpdate("external.test."), dns.RcodeRefused)

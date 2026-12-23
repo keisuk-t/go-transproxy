@@ -125,6 +125,8 @@ func startDNSListener(addr, network string, failures *ListenerGroup, handler dns
 		failures: failures,
 		server: &dns.Server{
 			Net: network, Handler: handler, MsgAcceptFunc: acceptProxyDNSMessage,
+			// Receive complete EDNS requests, including multi-record UPDATEs.
+			UDPSize: dns.MaxMsgSize,
 			NotifyStartedFunc: func() {
 				started = true
 				ready <- nil
@@ -144,7 +146,7 @@ func startDNSListener(addr, network string, failures *ListenerGroup, handler dns
 		}
 		socket = l
 		listener.server.Addr = l.Addr().String()
-		listener.server.Listener = dnsTCPAcceptor{Listener: l, owner: listener}
+		listener.server.Listener = dnsTCPAcceptor{Listener: l, owner: listener, stopping: l.stopping}
 	case "udp":
 		conn, err := net.ListenPacket(network, addr)
 		if err != nil {
@@ -216,11 +218,14 @@ func (l *dnsListener) reportStopped(err error) {
 
 type dnsTCPAcceptor struct {
 	net.Listener
-	owner *dnsListener
+	owner    *dnsListener
+	stopping <-chan struct{}
 }
 
 func (a dnsTCPAcceptor) Accept() (net.Conn, error) {
-	conn, err := a.Listener.Accept()
+	conn, err := acceptWithRecovery(a.Addr(), "DNS-Proxy", a.Listener.Accept, time.Now, func(delay time.Duration) bool {
+		return waitForAcceptRetry(delay, a.owner.stopping, a.stopping)
+	})
 	a.owner.observeSocketError(err)
 	return conn, err
 }

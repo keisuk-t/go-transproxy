@@ -120,6 +120,11 @@ func redirect(chain, protocol string, toPort int, match ...string) []string {
 }
 
 func (t *IPTables) Start() error {
+	return t.StartWithFDRecovery(nil)
+}
+
+// StartWithFDRecovery uses recoverFDs if rolling back a partial install runs out of descriptors.
+func (t *IPTables) StartWithFDRecovery(recoverFDs func()) error {
 	if len(t.applied) != 0 {
 		return fmt.Errorf("iptables instance still has applied rules")
 	}
@@ -128,7 +133,7 @@ func (t *IPTables) Start() error {
 	}
 	for _, rule := range t.rules {
 		if err := t.iptables.Insert(rule[0], rule[1], 1, rule[2:]...); err != nil {
-			if rollback := t.Stop(); rollback != nil {
+			if rollback := t.StopWithFDRecovery(recoverFDs); rollback != nil {
 				return fmt.Errorf("insert iptables rule %s: %v; rollback: %v", formatRule(rule), err, rollback)
 			}
 			return fmt.Errorf("insert iptables rule %s: %v", formatRule(rule), err)

@@ -81,14 +81,18 @@ func (l *TCPListener) Close() error {
 }
 
 func (l *TCPListener) waitForRetry(delay time.Duration) bool {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
 	var stopping <-chan struct{}
 	if l.managed != nil {
 		stopping = l.managed.stopping
 	}
+	return waitForAcceptRetry(delay, l.closing, stopping)
+}
+
+func waitForAcceptRetry(delay time.Duration, closing, stopping <-chan struct{}) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
 	select {
-	case <-l.closing:
+	case <-closing:
 		return false
 	case <-stopping:
 		return false

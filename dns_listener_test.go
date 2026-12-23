@@ -3,11 +3,53 @@ package transproxy
 import (
 	"net"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/miekg/dns"
 )
+
+type fdPressureListener struct {
+	net.Listener
+	attempts int
+}
+
+func (l *fdPressureListener) Accept() (net.Conn, error) {
+	l.attempts++
+	if l.attempts == 1 {
+		return nil, &net.OpError{Op: "accept", Net: "tcp", Err: syscall.EMFILE}
+	}
+	return l.Listener.Accept()
+}
+
+func TestDNSTCPAcceptRecoversFromFDPressure(t *testing.T) {
+	socket, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	client, err := net.DialTimeout("tcp", socket.Addr().String(), testDNSDeadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	listener := &fdPressureListener{Listener: socket}
+	group := NewListenerGroup()
+	defer group.Close()
+	owner := &dnsListener{server: &dns.Server{Net: "tcp"}, failures: group}
+	acceptor := dnsTCPAcceptor{Listener: listener, owner: owner}
+	start := time.Now()
+	conn, err := acceptor.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if listener.attempts != 2 || time.Since(start) < acceptRetryDelay {
+		t.Fatalf("expected delayed retry, got %d attempts in %v", listener.attempts, time.Since(start))
+	}
+	assertNoDNSListenerFailure(t, group)
+}
 
 func TestDNSListenerReportsFailureBeforeQueriesFinish(t *testing.T) {
 	for _, network := range []string{"tcp", "udp"} {

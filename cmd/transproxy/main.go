@@ -251,37 +251,32 @@ func startAllProxy(level colog.Level, exporter *transproxy.Exporter, listeners *
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sig)
 
-	var t *transproxy.IPTables
-	var releaseCleanupFDs func()
+	var removeRedirects func() error
 	if redirects != nil {
-		var err error
-		releaseCleanupFDs, err = reserveIPTablesCleanupFDs()
+		releaseCleanupFDs, err := reserveIPTablesCleanupFDs()
 		if err != nil {
 			return fmt.Errorf("reserve file descriptors for iptables cleanup: %v", err)
 		}
 		defer releaseCleanupFDs()
 
-		t, err = transproxy.NewIPTables(redirects)
+		t, err := transproxy.NewIPTables(redirects)
 		if err != nil {
 			return fmt.Errorf("initialize iptables: %v", err)
 		}
-		if err := t.Start(); err != nil {
+		recoverFDs := func() {
+			dnsProxy.StopForwarding()
+			listeners.StopAccepting()
+			releaseCleanupFDs()
+		}
+		if err := t.StartWithFDRecovery(recoverFDs); err != nil {
 			return fmt.Errorf("install iptables rules: %v", err)
 		}
 		log.Printf(`info: iptables rules inserted as follows.
 ---
 %s
 ---`, t.Show())
-	}
-
-	var removeRedirects func() error
-	if t != nil {
 		removeRedirects = func() error {
-			return t.StopWithFDRecovery(func() {
-				dnsProxy.StopForwarding()
-				listeners.StopAccepting()
-				releaseCleanupFDs()
-			})
+			return t.StopWithFDRecovery(recoverFDs)
 		}
 	}
 	return waitForProxyShutdown(sig, listeners.Failures(), listeners.ProxyClientConnections, func() error {
