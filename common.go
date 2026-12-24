@@ -1,13 +1,13 @@
 package transproxy
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -39,9 +39,8 @@ func NewTCPListener(listenAddress string) (*TCPListener, error) {
 func (l *TCPListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
 	if err != nil {
-		// Go 1.12 does not mark ENFILE temporary. Both http.Serve and
-		// ListenTCP rely on Temporary to keep accepting after fd exhaustion.
-		if isFDExhaustion(err) {
+		// Both http.Serve and ListenTCP retry temporary accept errors.
+		if errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) {
 			return nil, &temporaryAcceptError{err}
 		}
 		return c, err
@@ -64,16 +63,6 @@ func (l *TCPListener) Accept() (net.Conn, error) {
 	log.Printf("debug: RemoteAddr: %s", tc.RemoteAddr().String())
 
 	return &TCPConn{tc, origAddr.String()}, nil
-}
-
-func isFDExhaustion(err error) bool {
-	if op, ok := err.(*net.OpError); ok {
-		err = op.Err
-	}
-	if sys, ok := err.(*os.SyscallError); ok {
-		err = sys.Err
-	}
-	return err == syscall.EMFILE || err == syscall.ENFILE
 }
 
 type temporaryAcceptError struct{ error }
