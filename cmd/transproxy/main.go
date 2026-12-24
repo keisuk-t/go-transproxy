@@ -144,7 +144,7 @@ func startExplicitProxyOnly(level colog.Level, e *transproxy.Exporter) {
 	startExplicitProxy()
 
 	// serve until exit
-	sig := make(chan os.Signal)
+	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
 
@@ -249,7 +249,7 @@ func startAllProxy(level colog.Level, exporter *transproxy.Exporter) {
 	}
 
 	// serve until exit
-	sig := make(chan os.Signal)
+	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
 
