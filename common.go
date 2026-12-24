@@ -7,8 +7,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/cybozu-go/netutil"
@@ -37,6 +39,11 @@ func NewTCPListener(listenAddress string) (*TCPListener, error) {
 func (l *TCPListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
 	if err != nil {
+		// Go 1.12 does not mark ENFILE temporary. Both http.Serve and
+		// ListenTCP rely on Temporary to keep accepting after fd exhaustion.
+		if isFDExhaustion(err) {
+			return nil, &temporaryAcceptError{err}
+		}
 		return c, err
 	}
 
@@ -49,7 +56,7 @@ func (l *TCPListener) Accept() (net.Conn, error) {
 	origAddr, err := transocks.GetOriginalDST(tc)
 	if err != nil {
 		c.Close()
-		return nil, &originalDSTError{err}
+		return nil, &temporaryAcceptError{fmt.Errorf("GetOriginalDST failed - %s", err)}
 	}
 
 	log.Printf("debug: OriginalDST: %s", origAddr)
@@ -59,12 +66,21 @@ func (l *TCPListener) Accept() (net.Conn, error) {
 	return &TCPConn{tc, origAddr.String()}, nil
 }
 
-// A failed lookup affects only the accepted socket. The listener can retry.
-type originalDSTError struct{ error }
+func isFDExhaustion(err error) bool {
+	if op, ok := err.(*net.OpError); ok {
+		err = op.Err
+	}
+	if sys, ok := err.(*os.SyscallError); ok {
+		err = sys.Err
+	}
+	return err == syscall.EMFILE || err == syscall.ENFILE
+}
 
-func (e *originalDSTError) Error() string   { return "GetOriginalDST failed - " + e.error.Error() }
-func (e *originalDSTError) Temporary() bool { return true }
-func (e *originalDSTError) Timeout() bool   { return false }
+type temporaryAcceptError struct{ error }
+
+func (e *temporaryAcceptError) Unwrap() error   { return e.error }
+func (e *temporaryAcceptError) Temporary() bool { return true }
+func (e *temporaryAcceptError) Timeout() bool   { return false }
 
 func ListenTCP(listenAddress string, handler func(tc *TCPConn)) {
 	l, err := NewTCPListener(listenAddress)
@@ -79,7 +95,6 @@ func ListenTCP(listenAddress string, handler func(tc *TCPConn)) {
 	for {
 		conn, err := l.Accept() // wait here
 		if err != nil {
-			// On Unix, Temporary also covers EMFILE and ENFILE.
 			if ne, ok := err.(net.Error); !ok || !(ne.Temporary() || ne.Timeout()) {
 				log.Printf("error: Error accepting new connection - %s", err)
 				return
