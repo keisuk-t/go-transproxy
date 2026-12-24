@@ -134,7 +134,12 @@ func (s ExplicitProxy) handleHttps(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Proxy-Authorization", s.proxyAuthorization)
 	}
 
-	r.Write(destConn)
+	if err := r.Write(destConn); err != nil {
+		log.Printf("error: %s category='%s'", err, s.category)
+		destConn.Close()
+		clientConn.Close()
+		return
+	}
 
 	go transfer(clientConn, destConn)
 	go transfer(destConn, clientConn)
@@ -149,7 +154,11 @@ func transfer(destination io.WriteCloser, source io.ReadCloser) {
 }
 
 func (s ExplicitProxy) handleHttp(w http.ResponseWriter, r *http.Request) {
-	hj, _ := w.(http.Hijacker)
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		http.Error(w, "Hijacking not supported", http.StatusInternalServerError)
+		return
+	}
 	var client *http.Client
 	if s.UseProxyAuthorization {
 		client = &http.Client{
@@ -162,12 +171,18 @@ func (s ExplicitProxy) handleHttp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r.RequestURI = ""
-	if resp, err := client.Do(r); err != nil {
+	resp, err := client.Do(r)
+	if err != nil {
 		log.Printf("error: %s", err)
-	} else if conn, _, err := hj.Hijack(); err != nil {
-		log.Printf("error: %s", err)
-	} else {
-		defer conn.Close()
-		resp.Write(conn)
+		return
 	}
+	defer resp.Body.Close()
+
+	conn, _, err := hj.Hijack()
+	if err != nil {
+		log.Printf("error: %s", err)
+		return
+	}
+	defer conn.Close()
+	resp.Write(conn)
 }
