@@ -1,6 +1,7 @@
 package transproxy
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -27,7 +28,10 @@ type TCPConn struct {
 }
 
 func NewTCPListener(listenAddress string) (*TCPListener, error) {
-	l, err := net.Listen("tcp", listenAddress)
+	// Linux does not support SO_ORIGINAL_DST on negotiated MPTCP sockets.
+	var config net.ListenConfig
+	config.SetMultipathTCP(false)
+	l, err := config.Listen(context.Background(), "tcp", listenAddress)
 	if err != nil {
 		return nil, err
 	}
