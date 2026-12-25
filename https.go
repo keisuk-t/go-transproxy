@@ -98,7 +98,7 @@ func (s HTTPSProxy) Start() error {
 			// Then, pipe the data
 			Pipe(tc, destConn)
 
-			s.exporter.ProxyHttpsTotal.With(s.exporter.Nodename).Inc()
+			s.exporter.ProxyHTTPSTotal.With(s.exporter.Nodename).Inc()
 		})
 	}()
 

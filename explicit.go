@@ -82,9 +82,9 @@ func (s ExplicitProxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 	s.accessLog(r)
 
 	if r.Method == "CONNECT" {
-		s.handleHttps(w, r)
+		s.handleHTTPS(w, r)
 	} else {
-		s.handleHttp(w, r)
+		s.handleHTTP(w, r)
 	}
 }
 
@@ -107,7 +107,7 @@ func (s ExplicitProxy) accessLog(r *http.Request) {
 	}
 }
 
-func (s ExplicitProxy) handleHttps(w http.ResponseWriter, r *http.Request) {
+func (s ExplicitProxy) handleHTTPS(w http.ResponseWriter, r *http.Request) {
 	destConn, err := net.DialTimeout("tcp", s.proxyHost, 10*time.Second)
 	if err != nil {
 		log.Printf("error: %s category='%s'", err, s.category)
@@ -148,7 +148,7 @@ func transfer(destination io.WriteCloser, source io.ReadCloser) {
 	io.Copy(destination, source)
 }
 
-func (s ExplicitProxy) handleHttp(w http.ResponseWriter, r *http.Request) {
+func (s ExplicitProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	hj, _ := w.(http.Hijacker)
 	var client *http.Client
 	if s.UseProxyAuthorization {

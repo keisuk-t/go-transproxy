@@ -1,0 +1,54 @@
+# golangci-lint v2 configuration.
+# Run locally with: golangci-lint run ./...
+#
+# This configuration enforces the naming conventions documented in
+# CONTRIBUTING.md. See that file for the rationale behind each rule.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    # Identifier naming: MixedCaps, initialisms, receivers, error variables.
+    - revive
+    # ST1003 (naming) and ST1016 (consistent receiver names).
+    - staticcheck
+    # Error types must end in "Error", sentinel errors must start with "Err".
+    - errname
+    # Identifiers must not shadow Go predeclared names (len, new, string, ...).
+    - predeclared
+
+  settings:
+    revive:
+      # Only the naming-related rules are enabled; adding other revive rules
+      # here is fine, but keep each one listed explicitly.
+      enable-all-rules: false
+      rules:
+        # MixedCaps for all identifiers; initialisms (HTTP, HTTPS, DNS, TCP,
+        # IP, URL, ID, ...) keep a consistent case, e.g. ProxyHTTPTotal,
+        # handleHTTPS, dnsTCPRule.
+        - name: var-naming
+        # Receiver names are short, not "this"/"self", and the same for every
+        # method of a type.
+        - name: receiver-naming
+        # Error variables are named errFoo / ErrFoo.
+        - name: error-naming
+        # Unexported symbols must not start with an upper-case letter.
+        - name: unexported-naming
+        # Do not redefine builtin identifiers (len, new, error, ...).
+        - name: redefines-builtin-id
+        # Import aliases are lower case letters and digits only.
+        - name: import-alias-naming
+          arguments:
+            - "^[a-z][a-z0-9]*$"
+
+    staticcheck:
+      checks:
+        - ST1003 # Poorly chosen identifier (underscores, initialisms)
+        - ST1016 # Use consistent method receiver names
+
+formatters:
+  enable:
+    - gofmt

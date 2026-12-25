@@ -56,7 +56,7 @@ func (s HTTPProxy) Start() error {
 		// proxy to real target
 		proxy.ServeHTTP(w, req)
 
-		s.exporter.ProxyHttpTotal.With(s.exporter.Nodename).Inc()
+		s.exporter.ProxyHTTPTotal.With(s.exporter.Nodename).Inc()
 	})
 
 	log.Printf("info: Start listener on %s category='HTTP-Proxy'", s.ListenAddress)

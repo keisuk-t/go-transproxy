@@ -137,6 +137,11 @@ sudo -E transproxy -private-dns 192.168.0.100 -public-dns 8.8.8.8 -tcp-proxy-dpo
 * HTTPS proxy: `no_proxy` only works with IP Address and CIDR if your https client doesn't support [SNI](https://en.wikipedia.org/wiki/Server_Name_Indication).
 * TCP proxy: `no_proxy` only works with IP Address and CIDR.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the naming conventions and the
+`golangci-lint` setup used by this project.
+
 ## Licence
 
 Licensed under the [MIT](/LICENSE) license.
