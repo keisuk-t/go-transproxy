@@ -1,0 +1,18 @@
+version: "2"
+
+# Duplicate code (DRY) detection.
+# Run locally with: golangci-lint run ./...
+linters:
+  default: none
+  enable:
+    - dupl
+  settings:
+    dupl:
+      # Minimum token sequence size reported as a clone. golangci-lint's
+      # default is 150; 100 catches smaller copy-pasted blocks while staying
+      # clear of idiomatic repetition such as `if err != nil` handling.
+      threshold: 100
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

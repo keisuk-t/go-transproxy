@@ -1,0 +1,26 @@
+name: Duplicate code check
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dupl:
+    name: dupl (golangci-lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Detect duplicate code
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.7.2
+          args: ./...

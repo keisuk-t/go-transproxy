@@ -131,6 +131,19 @@ If you want to use an application which access to internet using port 5000, run 
 sudo -E transproxy -private-dns 192.168.0.100 -public-dns 8.8.8.8 -tcp-proxy-dports 22,5000
 ```
 
+## Duplicate code detection
+
+Copy-pasted code is detected with [dupl](https://github.com/mibk/dupl), run through
+[golangci-lint](https://golangci-lint.run/) (configured in `.golangci.yml`). The check
+runs in CI on every push to `master` and on every pull request, and fails when it finds
+duplicated blocks of 100 tokens or more.
+
+Run it locally before pushing:
+
+```
+golangci-lint run ./...
+```
+
 ## Current Limitation
 
 * HTTP proxy: Only works with HTTP host header.
