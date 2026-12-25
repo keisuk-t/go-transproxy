@@ -137,6 +137,18 @@ sudo -E transproxy -private-dns 192.168.0.100 -public-dns 8.8.8.8 -tcp-proxy-dpo
 * HTTPS proxy: `no_proxy` only works with IP Address and CIDR if your https client doesn't support [SNI](https://en.wikipedia.org/wiki/Server_Name_Indication).
 * TCP proxy: `no_proxy` only works with IP Address and CIDR.
 
+## Development
+
+### File size checks
+
+`scripts/check-large-files.sh` fails when any tracked file is larger than 500 KiB or a Go source file has more than 800 lines. It runs in CI on every push and pull request (`.github/workflows/large-files.yml`). To run it before each commit, install the [pre-commit](https://pre-commit.com/) hooks:
+
+```
+pip install pre-commit
+pre-commit install
+```
+
+You can also run it by hand: `scripts/check-large-files.sh`. Override the limits with the `MAX_FILE_KB` and `MAX_GO_LINES` environment variables.
 ## Licence
 
 Licensed under the [MIT](/LICENSE) license.

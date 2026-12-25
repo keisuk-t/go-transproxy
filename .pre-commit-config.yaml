@@ -1,0 +1,16 @@
+# Install with `pip install pre-commit && pre-commit install`.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      # Blocks accidentally committed binaries such as bin/transproxy.
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+
+  - repo: local
+    hooks:
+      - id: check-large-files
+        name: check file size and Go line count
+        entry: scripts/check-large-files.sh
+        language: script
+        pass_filenames: true
