@@ -27,11 +27,8 @@ func NewTCPProxy(c TCPProxyConfig) *TCPProxy {
 }
 
 func (s TCPProxy) Start() error {
-	//pdialer := proxy.FromEnvironment()
-
 	dialer := &net.Dialer{
 		KeepAlive: 3 * time.Minute,
-		DualStack: true,
 	}
 	u, err := url.Parse(os.Getenv("http_proxy"))
 	if err != nil {

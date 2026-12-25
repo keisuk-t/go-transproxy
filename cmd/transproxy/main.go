@@ -18,14 +18,9 @@ import (
 	"github.com/comail/colog"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
 	transproxy "github.com/wadahiro/go-transproxy"
 )
-
-func orPanic(err error) {
-	if err != nil {
-		panic(err)
-	}
-}
 
 var (
 	fs       = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
@@ -101,7 +96,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Usage:\n\n  %s [options]\n\nOptions:\n\n", exe)
 		fs.PrintDefaults()
 	}
-	fs.Parse(os.Args[1:])
+	if err := fs.Parse(os.Args[1:]); err != nil {
+		log.Fatalf("alert: %s", err.Error())
+	}
 
 	// seed the global random number generator, used in secureoperator
 	rand.Seed(time.Now().UTC().UnixNano())
@@ -130,21 +127,23 @@ func main() {
 	log.Printf("info: Start listener on %s category='Prometheus-Exporter'", *metricsListenAddress)
 	http.Handle("/metrics", promhttp.Handler())
 	go func() {
-		http.ListenAndServe(*metricsListenAddress, nil)
+		if err := http.ListenAndServe(*metricsListenAddress, nil); err != nil {
+			log.Printf("error: Listener stopped - %s category='Prometheus-Exporter'", err.Error())
+		}
 	}()
 
 	if *explicitProxyOnly {
-		startExplicitProxyOnly(level, exporter)
+		startExplicitProxyOnly()
 	} else {
 		startAllProxy(level, exporter)
 	}
 }
 
-func startExplicitProxyOnly(level colog.Level, e *transproxy.Exporter) {
+func startExplicitProxyOnly() {
 	startExplicitProxy()
 
 	// serve until exit
-	sig := make(chan os.Signal)
+	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
 
@@ -184,7 +183,9 @@ func startAllProxy(level colog.Level, exporter *transproxy.Exporter) {
 			NoProxyDomains:      np.Domains,
 		},
 	)
-	dnsProxy.Start()
+	if err := dnsProxy.Start(); err != nil {
+		log.Fatalf("alert: %s", err.Error())
+	}
 
 	httpProxy := transproxy.NewHTTPProxy(
 		transproxy.HTTPProxyConfig{
@@ -237,10 +238,12 @@ func startAllProxy(level colog.Level, exporter *transproxy.Exporter) {
 			PublicDNS:   outgoingPublicDNS,
 		})
 		if err != nil {
-			log.Printf("alert: %s", err.Error())
+			log.Fatalf("alert: %s", err.Error())
 		}
 
-		t.Start()
+		if err := t.Start(); err != nil {
+			log.Printf("alert: %s", err.Error())
+		}
 
 		log.Printf(`info: iptables rules inserted as follows.
 ---
@@ -249,7 +252,7 @@ func startAllProxy(level colog.Level, exporter *transproxy.Exporter) {
 	}
 
 	// serve until exit
-	sig := make(chan os.Signal)
+	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
 
@@ -257,8 +260,11 @@ func startAllProxy(level colog.Level, exporter *transproxy.Exporter) {
 
 	// start shutdown process
 	if !*disableIPTables {
-		t.Stop()
-		log.Printf("info: iptables rules deleted.")
+		if err := t.Stop(); err != nil {
+			log.Printf("error: %s", err.Error())
+		} else {
+			log.Printf("info: iptables rules deleted.")
+		}
 	}
 
 	if dnsProxy != nil {
@@ -291,7 +297,7 @@ func startExplicitProxy() {
 }
 
 func useDNSProxy() bool {
-	if *privateDNS == "" && *publicDNS == "" && *dnsOverHTTPSEnabled == false {
+	if *privateDNS == "" && *publicDNS == "" && !*dnsOverHTTPSEnabled {
 		return false
 	}
 	return true

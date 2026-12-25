@@ -137,6 +137,16 @@ sudo -E transproxy -private-dns 192.168.0.100 -public-dns 8.8.8.8 -tcp-proxy-dpo
 * HTTPS proxy: `no_proxy` only works with IP Address and CIDR if your https client doesn't support [SNI](https://en.wikipedia.org/wiki/Server_Name_Indication).
 * TCP proxy: `no_proxy` only works with IP Address and CIDR.
 
+## Development
+
+Lint configuration lives in [`.golangci.yml`](.golangci.yml) and runs in CI on every push and pull request.
+To run it locally, install [golangci-lint](https://golangci-lint.run/welcome/install/) v2 and run:
+
+```
+golangci-lint run ./...   # report issues
+golangci-lint fmt ./...   # apply gofmt/goimports formatting
+```
+
 ## Licence
 
 Licensed under the [MIT](/LICENSE) license.

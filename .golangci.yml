@@ -1,0 +1,90 @@
+# golangci-lint v2 configuration.
+# Run locally with `golangci-lint run ./...` (see README "Development").
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - bodyclose   # unclosed HTTP response bodies leak connections
+    - errcheck    # unchecked errors from I/O, listeners and iptables calls
+    - gocritic
+    - govet       # includes printf and sigchanyzer checks
+    - ineffassign
+    - misspell
+    - nilerr
+    - revive
+    - staticcheck
+    - unconvert
+    - unparam
+    - unused
+
+  settings:
+    errcheck:
+      # Closing or half-closing a proxied connection during teardown has no
+      # meaningful recovery path, so these errors are intentionally ignored.
+      exclude-functions:
+        - (net.Conn).Close
+        - (*net.TCPConn).CloseRead
+        - (*net.TCPConn).CloseWrite
+        - (github.com/cybozu-go/netutil.HalfCloser).CloseRead
+        - (github.com/cybozu-go/netutil.HalfCloser).CloseWrite
+        - (io.ReadCloser).Close
+        - (io.WriteCloser).Close
+
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # struct layout churn with no real benefit here
+        - shadow         # `err` shadowing is idiomatic throughout the code
+
+    misspell:
+      locale: US
+
+    revive:
+      # Mirrors revive's recommended set minus the doc-comment rules
+      # (exported, package-comments), which this codebase does not follow yet.
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling
+    rules:
+      # Exported Exporter fields are part of the public package API; renaming
+      # them to ProxyHTTPTotal etc. would break importers.
+      - path: metrics\.go
+        linters: [revive]
+        text: "var-naming: struct field \\w*Http"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/wadahiro/go-transproxy

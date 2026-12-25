@@ -14,7 +14,6 @@ import (
 
 type ExplicitProxy struct {
 	ExplicitProxyConfig
-	user     string
 	category string
 	// For HTTP
 	proxyTransport     *http.Transport
@@ -71,7 +70,9 @@ func (s ExplicitProxy) Start() error {
 	log.Printf("info: Start listener on %s category='%s'", s.ListenAddress, s.category)
 
 	go func() {
-		http.ListenAndServe(s.ListenAddress, handler)
+		if err := http.ListenAndServe(s.ListenAddress, handler); err != nil {
+			log.Printf("error: Listener stopped - %s category='%s'", err.Error(), s.category)
+		}
 	}()
 
 	return nil
@@ -82,9 +83,9 @@ func (s ExplicitProxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 	s.accessLog(r)
 
 	if r.Method == "CONNECT" {
-		s.handleHttps(w, r)
+		s.handleHTTPS(w, r)
 	} else {
-		s.handleHttp(w, r)
+		s.handleHTTP(w, r)
 	}
 }
 
@@ -100,14 +101,14 @@ func (s ExplicitProxy) accessLog(r *http.Request) {
 			auth := strings.Split(values[0], " ")
 			if len(auth) > 0 {
 				b, _ := base64.StdEncoding.DecodeString(auth[1])
-				decodedAuth = strings.Split(string(b[:]), ":")[0]
+				decodedAuth = strings.Split(string(b), ":")[0]
 			}
 		}
 		log.Printf("info: category='%s' user='%s' remoteAddr='%s' method='%s' uri='%s'", s.category, decodedAuth, host, r.Method, r.RequestURI)
 	}
 }
 
-func (s ExplicitProxy) handleHttps(w http.ResponseWriter, r *http.Request) {
+func (s ExplicitProxy) handleHTTPS(w http.ResponseWriter, r *http.Request) {
 	destConn, err := net.DialTimeout("tcp", s.proxyHost, 10*time.Second)
 	if err != nil {
 		log.Printf("error: %s category='%s'", err, s.category)
@@ -134,7 +135,12 @@ func (s ExplicitProxy) handleHttps(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Proxy-Authorization", s.proxyAuthorization)
 	}
 
-	r.Write(destConn)
+	if err := r.Write(destConn); err != nil {
+		log.Printf("error: Failed to forward CONNECT request - %s category='%s'", err, s.category)
+		destConn.Close()
+		clientConn.Close()
+		return
+	}
 
 	go transfer(clientConn, destConn)
 	go transfer(destConn, clientConn)
@@ -145,10 +151,12 @@ func (s ExplicitProxy) handleHttps(w http.ResponseWriter, r *http.Request) {
 func transfer(destination io.WriteCloser, source io.ReadCloser) {
 	defer destination.Close()
 	defer source.Close()
-	io.Copy(destination, source)
+	if _, err := io.Copy(destination, source); err != nil {
+		log.Printf("debug: Transfer ended - %s", err.Error())
+	}
 }
 
-func (s ExplicitProxy) handleHttp(w http.ResponseWriter, r *http.Request) {
+func (s ExplicitProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	hj, _ := w.(http.Hijacker)
 	var client *http.Client
 	if s.UseProxyAuthorization {
@@ -162,12 +170,21 @@ func (s ExplicitProxy) handleHttp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r.RequestURI = ""
-	if resp, err := client.Do(r); err != nil {
+	resp, err := client.Do(r)
+	if err != nil {
 		log.Printf("error: %s", err)
-	} else if conn, _, err := hj.Hijack(); err != nil {
+		return
+	}
+	defer resp.Body.Close()
+
+	conn, _, err := hj.Hijack()
+	if err != nil {
 		log.Printf("error: %s", err)
-	} else {
-		defer conn.Close()
-		resp.Write(conn)
+		return
+	}
+	defer conn.Close()
+
+	if err := resp.Write(conn); err != nil {
+		log.Printf("error: Failed to write response - %s category='%s'", err, s.category)
 	}
 }

@@ -32,7 +32,6 @@ func NewHTTPSProxy(c HTTPSProxyConfig, e *Exporter) *HTTPSProxy {
 func (s HTTPSProxy) Start() error {
 	dialer := &net.Dialer{
 		KeepAlive: 3 * time.Minute,
-		DualStack: true,
 	}
 	u, err := url.Parse(os.Getenv("http_proxy"))
 	if err != nil {
@@ -91,9 +90,12 @@ func (s HTTPSProxy) Start() error {
 			// First, write ClientHello to real destination because we have already read it
 			ch := tlsConn.ClientHelloMsg.Raw
 			chSize := len(ch)
-			chHeader := []byte{0x16, 0x03, 0x01, byte(chSize >> 8), byte(chSize)}
-			chRecord := append(chHeader, ch...)
-			destConn.Write(chRecord)
+			chRecord := append([]byte{0x16, 0x03, 0x01, byte(chSize >> 8), byte(chSize)}, ch...)
+			if _, err := destConn.Write(chRecord); err != nil {
+				log.Printf("warn: Failed to forward ClientHello to destination - %s", err.Error())
+				destConn.Close()
+				return
+			}
 
 			// Then, pipe the data
 			Pipe(tc, destConn)

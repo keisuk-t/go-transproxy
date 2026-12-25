@@ -62,7 +62,9 @@ func (s HTTPProxy) Start() error {
 	log.Printf("info: Start listener on %s category='HTTP-Proxy'", s.ListenAddress)
 
 	go func() {
-		http.Serve(l, proxy)
+		if err := http.Serve(l, proxy); err != nil {
+			log.Printf("error: Listener stopped - %s category='HTTP-Proxy'", err.Error())
+		}
 	}()
 
 	return nil

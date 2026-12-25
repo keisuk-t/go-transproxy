@@ -41,7 +41,7 @@ func (l *TCPListener) Accept() (net.Conn, error) {
 
 	tc, ok := c.(*net.TCPConn)
 	if !ok {
-		return c, fmt.Errorf("Accepted non-TCP connection - %v", c)
+		return c, fmt.Errorf("accepted non-TCP connection - %v", c)
 	}
 
 	origAddr, err := transocks.GetOriginalDST(tc)
@@ -85,7 +85,8 @@ func ListenTCP(listenAddress string, handler func(tc *TCPConn)) {
 
 var pool = sync.Pool{
 	New: func() interface{} {
-		return make([]byte, 64<<10)
+		b := make([]byte, 64<<10)
+		return &b
 	},
 }
 
@@ -97,35 +98,37 @@ func Pipe(srcConn *TCPConn, destConn net.Conn) {
 	wg := &sync.WaitGroup{}
 
 	wg.Add(1)
-	go func() error {
+	go func() {
 		defer func() {
 			wg.Done()
 		}()
 
-		buf := pool.Get().([]byte)
-		_, err := io.CopyBuffer(destConn, srcConn, buf)
+		buf := pool.Get().(*[]byte)
+		if _, err := io.CopyBuffer(destConn, srcConn, *buf); err != nil {
+			log.Printf("debug: Copy to destination ended - %s", err.Error())
+		}
 		pool.Put(buf)
 		if hc, ok := destConn.(netutil.HalfCloser); ok {
 			hc.CloseWrite()
 		}
 		srcConn.CloseRead()
-		return err
 	}()
 
 	wg.Add(1)
-	go func() error {
+	go func() {
 		defer func() {
 			wg.Done()
 		}()
 
-		buf := pool.Get().([]byte)
-		_, err := io.CopyBuffer(srcConn, destConn, buf)
+		buf := pool.Get().(*[]byte)
+		if _, err := io.CopyBuffer(srcConn, destConn, *buf); err != nil {
+			log.Printf("debug: Copy from destination ended - %s", err.Error())
+		}
 		pool.Put(buf)
 		srcConn.CloseWrite()
 		if hc, ok := destConn.(netutil.HalfCloser); ok {
 			hc.CloseRead()
 		}
-		return err
 	}()
 
 	wg.Wait()
@@ -142,11 +145,9 @@ type NoProxy struct {
 func httpProxyFromRule(noProxy NoProxy) func(*http.Request) (*url.URL, error) {
 	return func(req *http.Request) (*url.URL, error) {
 		if useProxy(noProxy, strings.Split(req.Host, ":")[0]) {
-
 			return http.ProxyFromEnvironment(req)
-		} else {
-			return nil, nil
 		}
+		return nil, nil
 	}
 }
 
