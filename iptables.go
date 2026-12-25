@@ -48,11 +48,10 @@ func NewIPTables(c *IPTablesConfig) (*IPTables, error) {
 
 	var dnsTCPOutRule []string
 	if c.PublicDNS != "" {
-		h, p, err := net.SplitHostPort(c.PublicDNS)
-		if err != nil {
+		if _, _, err := net.SplitHostPort(c.PublicDNS); err != nil {
 			c.PublicDNS = net.JoinHostPort(c.PublicDNS, "53")
 		}
-		h, p, _ = net.SplitHostPort(c.PublicDNS)
+		h, p, _ := net.SplitHostPort(c.PublicDNS)
 		dnsTCPOutRule = []string{NAT, OUTPUT, "-p", "tcp", "-d", h, "--dport", p, "-j", "REDIRECT", "--to-ports", strconv.Itoa(c.TCPToPort)}
 	}
 

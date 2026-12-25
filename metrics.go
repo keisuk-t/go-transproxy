@@ -6,10 +6,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-var (
-	defaultListenPort = ":3134"
-)
-
 type Exporter struct {
 	Nodename          prometheus.Labels
 	ProxyHttpTotal    *prometheus.CounterVec

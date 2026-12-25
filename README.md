@@ -131,6 +131,22 @@ If you want to use an application which access to internet using port 5000, run 
 sudo -E transproxy -private-dns 192.168.0.100 -public-dns 8.8.8.8 -tcp-proxy-dports 22,5000
 ```
 
+## Development
+
+Build:
+
+```
+./build.sh
+```
+
+Check for dead code before sending a pull request:
+
+```
+./lint.sh
+```
+
+`lint.sh` runs [golangci-lint](https://golangci-lint.run/) v2 with the dead-code linters configured in `.golangci.yml` (`unused`, `unparam`, `ineffassign`, `wastedassign`) and [deadcode](https://pkg.go.dev/golang.org/x/tools/cmd/deadcode), which reports functions unreachable from `main`. The same checks run in CI on every push and pull request (`.github/workflows/lint.yml`).
+
 ## Current Limitation
 
 * HTTP proxy: Only works with HTTP host header.

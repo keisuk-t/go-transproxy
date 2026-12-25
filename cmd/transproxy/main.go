@@ -21,12 +21,6 @@ import (
 	transproxy "github.com/wadahiro/go-transproxy"
 )
 
-func orPanic(err error) {
-	if err != nil {
-		panic(err)
-	}
-}
-
 var (
 	fs       = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
 	loglevel = fs.String(
@@ -134,13 +128,13 @@ func main() {
 	}()
 
 	if *explicitProxyOnly {
-		startExplicitProxyOnly(level, exporter)
+		startExplicitProxyOnly()
 	} else {
 		startAllProxy(level, exporter)
 	}
 }
 
-func startExplicitProxyOnly(level colog.Level, e *transproxy.Exporter) {
+func startExplicitProxyOnly() {
 	startExplicitProxy()
 
 	// serve until exit

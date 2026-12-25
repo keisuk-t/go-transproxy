@@ -1,0 +1,24 @@
+# golangci-lint v2 configuration.
+# Focused on detecting dead and ineffective code: unused declarations,
+# unused function parameters, and assignments whose values are never read.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - unused       # unused constants, variables, functions, types and struct fields
+    - unparam      # function parameters that are never used or always receive the same value
+    - ineffassign  # assignments to existing variables that are never read
+    - wastedassign # assignments whose values are overwritten before being used
+  settings:
+    unused:
+      # Report unused struct fields and locals as well as top-level declarations.
+      field-writes-are-uses: false
+      local-variables-are-used: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

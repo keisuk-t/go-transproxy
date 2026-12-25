@@ -4,7 +4,6 @@ import (
 	"log"
 	"net"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Sirupsen/logrus"
@@ -18,7 +17,6 @@ type DNSProxy struct {
 	tcpServer *dns.Server
 	udpClient *dns.Client // used for fowarding to internal DNS
 	tcpClient *dns.Client // used for fowarding to internal DNS
-	waitGroup *sync.WaitGroup
 }
 
 type DNSProxyConfig struct {
@@ -75,7 +73,6 @@ func NewDNSProxy(c DNSProxyConfig) *DNSProxy {
 			Timeout:        time.Duration(10) * time.Second,
 			SingleInflight: true,
 		},
-		waitGroup: new(sync.WaitGroup),
 	}
 }
 
