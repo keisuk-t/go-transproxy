@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/cybozu-go/netutil"
 	"github.com/cybozu-go/transocks"
@@ -22,6 +23,14 @@ type TCPConn struct {
 	*net.TCPConn
 	OrigAddr string // ip:port
 }
+
+// A failure after Accept only invalidates that connection, not the listener.
+type connectionAcceptError struct {
+	error
+}
+
+func (connectionAcceptError) Temporary() bool { return true }
+func (connectionAcceptError) Timeout() bool   { return false }
 
 func NewTCPListener(listenAddress string) (*TCPListener, error) {
 	l, err := net.Listen("tcp", listenAddress)
@@ -41,12 +50,14 @@ func (l *TCPListener) Accept() (net.Conn, error) {
 
 	tc, ok := c.(*net.TCPConn)
 	if !ok {
-		return c, fmt.Errorf("Accepted non-TCP connection - %v", c)
+		c.Close()
+		return nil, connectionAcceptError{fmt.Errorf("Accepted non-TCP connection - %v", c)}
 	}
 
 	origAddr, err := transocks.GetOriginalDST(tc)
 	if err != nil {
-		return c, fmt.Errorf("GetOriginalDST failed - %s", err.Error())
+		c.Close()
+		return nil, connectionAcceptError{fmt.Errorf("GetOriginalDST failed - %s", err.Error())}
 	}
 
 	log.Printf("debug: OriginalDST: %s", origAddr)
@@ -62,12 +73,33 @@ func ListenTCP(listenAddress string, handler func(tc *TCPConn)) {
 		log.Fatalf("alert: Error listening for tcp connections - %s", err.Error())
 	}
 
+	if err := serveTCP(l, handler); err != nil {
+		log.Printf("error: TCP listener stopped - %s", err.Error())
+	}
+}
+
+func serveTCP(l net.Listener, handler func(tc *TCPConn)) error {
+	defer l.Close()
+	var retryDelay time.Duration
 	for {
 		conn, err := l.Accept() // wait here
 		if err != nil {
-			log.Printf("warn: Error accepting new connection - %s", err.Error())
-			return
+			if e, ok := err.(net.Error); ok && e.Temporary() {
+				if retryDelay == 0 {
+					retryDelay = 5 * time.Millisecond
+				} else {
+					retryDelay *= 2
+				}
+				if retryDelay > time.Second {
+					retryDelay = time.Second
+				}
+				log.Printf("warn: Error accepting new connection; retrying in %s - %s", retryDelay, err.Error())
+				time.Sleep(retryDelay)
+				continue
+			}
+			return err
 		}
+		retryDelay = 0
 
 		log.Printf("debug: Accepted new connection")
 

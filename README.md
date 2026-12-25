@@ -64,6 +64,12 @@ Options:
         HTTP Proxy listen address, as [host]:port (default ":3129")
   -https-proxy-listen [host]:port
         HTTPS Proxy listen address, as [host]:port (default ":3130")
+  -proxy-connect-timeout duration
+        TCP connection timeout for transparent HTTP/HTTPS proxies (default 10s)
+  -proxy-header-timeout duration
+        Header timeout for transparent HTTP/HTTPS proxies, including TLS ClientHello (default 10s)
+  -proxy-idle-timeout duration
+        Idle I/O timeout for transparent HTTP/HTTPS proxies; negative disables it (default 5m)
   -loglevel string
         Log level, one of: debug, info, warn, error, fatal, panic (default "info")
   -private-dns string
@@ -78,6 +84,35 @@ Options:
 
 Proxy configuration is used from standard environment variables, `http_proxy`, `https_proxy` and `no_proxy`.
 Also you can use **IP Address**, **CIDR**, **Suffix Domain Name** in `no_proxy`.
+
+### HTTP/HTTPS connection timeouts
+
+The transparent HTTP/HTTPS proxies retry temporary accept errors with backoff,
+including file descriptor exhaustion. A failed original-destination lookup closes
+only that connection and does not stop the listener. Listen errors are reported
+at startup.
+
+TCP connection establishment and initial HTTP headers or TLS ClientHello reads
+are limited to 10 seconds by default. The HTTP proxy also limits upstream response
+headers to 10 seconds. HTTPS proxy CONNECT responses retain the upstream dialer's
+existing 10-second read deadline.
+
+Connections with no read/write progress for 5 minutes are released. HTTPS traffic
+in either direction refreshes the timeout in both directions, so active downloads
+and long-lived streams are not limited to 5 minutes of total runtime. HTTP response
+chunks are flushed so small streaming heartbeats are not held in a local buffer.
+HTTP's upstream idle connection pool is limited to 100 connections.
+
+Use Go duration strings to adjust these limits, for example:
+
+```
+sudo -E transproxy -proxy-connect-timeout=20s -proxy-header-timeout=30s -proxy-idle-timeout=30m
+```
+
+A zero duration selects the default. Set `-proxy-idle-timeout=-1s` to keep idle
+connections indefinitely; connection/header timeouts must not be negative.
+These timeout options do not change DNS forwarding, the generic TCP proxy, or
+the explicit proxy listeners.
 
 ### Example 
 

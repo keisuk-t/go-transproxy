@@ -57,6 +57,13 @@ var (
 		"https-proxy-listen", ":3130", "HTTPS Proxy listen address, as `[host]:port`",
 	)
 
+	proxyConnectTimeout = fs.Duration("proxy-connect-timeout", 10*time.Second,
+		"TCP connection timeout for transparent HTTP/HTTPS proxies")
+	proxyHeaderTimeout = fs.Duration("proxy-header-timeout", 10*time.Second,
+		"Header timeout for transparent HTTP/HTTPS proxies, including TLS ClientHello")
+	proxyIdleTimeout = fs.Duration("proxy-idle-timeout", 5*time.Minute,
+		"Idle I/O timeout for transparent HTTP/HTTPS proxies; negative disables it")
+
 	dnsProxyListenAddress = fs.String(
 		"dns-proxy-listen", ":3131", "DNS Proxy listen address, as `[host]:port`",
 	)
@@ -186,11 +193,17 @@ func startAllProxy(level colog.Level, exporter *transproxy.Exporter) {
 	)
 	dnsProxy.Start()
 
+	timeouts := transproxy.ProxyTimeouts{
+		ConnectTimeout: *proxyConnectTimeout,
+		HeaderTimeout:  *proxyHeaderTimeout,
+		IdleTimeout:    *proxyIdleTimeout,
+	}
 	httpProxy := transproxy.NewHTTPProxy(
 		transproxy.HTTPProxyConfig{
 			ListenAddress: *httpProxyListenAddress,
 			NoProxy:       np,
 			Verbose:       level == colog.LDebug,
+			Timeouts:      timeouts,
 		},
 		exporter,
 	)
@@ -202,6 +215,7 @@ func startAllProxy(level colog.Level, exporter *transproxy.Exporter) {
 		transproxy.HTTPSProxyConfig{
 			ListenAddress: *httpsProxyListenAddress,
 			NoProxy:       np,
+			Timeouts:      timeouts,
 		},
 		exporter,
 	)
