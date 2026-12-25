@@ -31,6 +31,7 @@ func NewHTTPSProxy(c HTTPSProxyConfig, e *Exporter) *HTTPSProxy {
 
 func (s HTTPSProxy) Start() error {
 	dialer := &net.Dialer{
+		Timeout:   30 * time.Second,
 		KeepAlive: 3 * time.Minute,
 		DualStack: true,
 	}
@@ -43,8 +44,6 @@ func (s HTTPSProxy) Start() error {
 	if err != nil {
 		return err
 	}
-
-	npdialer := proxy.Direct
 
 	log.Printf("info: Start listener on %s category='HTTPS-Proxy'", s.ListenAddress)
 
@@ -80,7 +79,7 @@ func (s HTTPSProxy) Start() error {
 
 				destConn, err = pdialer.Dial("tcp", origServer)
 			} else {
-				destConn, err = npdialer.Dial("tcp", origServer)
+				destConn, err = dialer.Dial("tcp", origServer)
 			}
 
 			if err != nil {

@@ -30,6 +30,7 @@ func (s TCPProxy) Start() error {
 	//pdialer := proxy.FromEnvironment()
 
 	dialer := &net.Dialer{
+		Timeout:   30 * time.Second,
 		KeepAlive: 3 * time.Minute,
 		DualStack: true,
 	}
@@ -43,8 +44,6 @@ func (s TCPProxy) Start() error {
 		return err
 	}
 
-	npdialer := proxy.Direct
-
 	log.Printf("info: Start listener on %s category='TCP-Proxy'", s.ListenAddress)
 
 	go func() {
@@ -54,12 +53,13 @@ func (s TCPProxy) Start() error {
 			log.Printf("info: category='TCP-Proxy' remoteAddr='%s' method=CONNECT host='%s'", host, tc.OrigAddr)
 
 			var destConn net.Conn
+			var err error
 			// TODO Convert OrigAddr to domain and check useProxy with domain too?
 			if useProxy(s.NoProxy, strings.Split(tc.OrigAddr, ":")[0]) {
 
 				destConn, err = pdialer.Dial("tcp", tc.OrigAddr)
 			} else {
-				destConn, err = npdialer.Dial("tcp", tc.OrigAddr)
+				destConn, err = dialer.Dial("tcp", tc.OrigAddr)
 			}
 
 			if err != nil {

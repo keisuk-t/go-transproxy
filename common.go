@@ -1,6 +1,8 @@
 package transproxy
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -9,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/cybozu-go/netutil"
 	"github.com/cybozu-go/transocks"
@@ -24,7 +28,10 @@ type TCPConn struct {
 }
 
 func NewTCPListener(listenAddress string) (*TCPListener, error) {
-	l, err := net.Listen("tcp", listenAddress)
+	// Linux does not support SO_ORIGINAL_DST on negotiated MPTCP sockets.
+	var config net.ListenConfig
+	config.SetMultipathTCP(false)
+	l, err := config.Listen(context.Background(), "tcp", listenAddress)
 	if err != nil {
 		return nil, err
 	}
@@ -36,17 +43,23 @@ func NewTCPListener(listenAddress string) (*TCPListener, error) {
 func (l *TCPListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
 	if err != nil {
+		// Both http.Serve and ListenTCP retry temporary accept errors.
+		if errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) {
+			return nil, &temporaryAcceptError{err}
+		}
 		return c, err
 	}
 
 	tc, ok := c.(*net.TCPConn)
 	if !ok {
-		return c, fmt.Errorf("Accepted non-TCP connection - %v", c)
+		c.Close()
+		return nil, fmt.Errorf("Accepted non-TCP connection - %v", c)
 	}
 
 	origAddr, err := transocks.GetOriginalDST(tc)
 	if err != nil {
-		return c, fmt.Errorf("GetOriginalDST failed - %s", err.Error())
+		c.Close()
+		return nil, &temporaryAcceptError{fmt.Errorf("GetOriginalDST failed - %s", err)}
 	}
 
 	log.Printf("debug: OriginalDST: %s", origAddr)
@@ -56,18 +69,38 @@ func (l *TCPListener) Accept() (net.Conn, error) {
 	return &TCPConn{tc, origAddr.String()}, nil
 }
 
+type temporaryAcceptError struct{ error }
+
+func (e *temporaryAcceptError) Unwrap() error   { return e.error }
+func (e *temporaryAcceptError) Temporary() bool { return true }
+func (e *temporaryAcceptError) Timeout() bool   { return false }
+
 func ListenTCP(listenAddress string, handler func(tc *TCPConn)) {
 	l, err := NewTCPListener(listenAddress)
 	if err != nil {
 		log.Fatalf("alert: Error listening for tcp connections - %s", err.Error())
 	}
 
+	defer l.Close()
+
+	const initialDelay = 10 * time.Millisecond
+	delay := initialDelay
 	for {
 		conn, err := l.Accept() // wait here
 		if err != nil {
-			log.Printf("warn: Error accepting new connection - %s", err.Error())
-			return
+			if ne, ok := err.(net.Error); !ok || !(ne.Temporary() || ne.Timeout()) {
+				log.Printf("error: Error accepting new connection - %s", err)
+				return
+			}
+			log.Printf("warn: Accept failed: %s, retrying in %s", err, delay)
+			time.Sleep(delay)
+			delay *= 2
+			if delay > 2*time.Second {
+				delay = 2 * time.Second
+			}
+			continue
 		}
+		delay = initialDelay
 
 		log.Printf("debug: Accepted new connection")
 
@@ -89,8 +122,39 @@ var pool = sync.Pool{
 	},
 }
 
+const pipeIdleTimeout = 2 * time.Hour
+
+// Wrap the reader so CopyBuffer observes activity even on one-way streams.
+type pipeReader struct {
+	net.Conn
+	peer net.Conn
+}
+
+func (r pipeReader) refreshDeadline() error {
+	deadline := time.Now().Add(pipeIdleTimeout)
+	if err := r.SetDeadline(deadline); err != nil {
+		return err
+	}
+	return r.peer.SetDeadline(deadline)
+}
+
+func (r pipeReader) Read(p []byte) (int, error) {
+	n, err := r.Conn.Read(p)
+	if n > 0 && err == nil {
+		err = r.refreshDeadline()
+	}
+	return n, err
+}
+
 func Pipe(srcConn *TCPConn, destConn net.Conn) {
 	defer destConn.Close()
+
+	src := pipeReader{srcConn, destConn}
+	dest := pipeReader{destConn, srcConn}
+	if err := src.refreshDeadline(); err != nil {
+		log.Printf("error: Failed to set pipe deadline - %s", err)
+		return
+	}
 
 	log.Printf("debug: Start proxy")
 
@@ -103,7 +167,7 @@ func Pipe(srcConn *TCPConn, destConn net.Conn) {
 		}()
 
 		buf := pool.Get().([]byte)
-		_, err := io.CopyBuffer(destConn, srcConn, buf)
+		_, err := io.CopyBuffer(destConn, src, buf)
 		pool.Put(buf)
 		if hc, ok := destConn.(netutil.HalfCloser); ok {
 			hc.CloseWrite()
@@ -119,7 +183,7 @@ func Pipe(srcConn *TCPConn, destConn net.Conn) {
 		}()
 
 		buf := pool.Get().([]byte)
-		_, err := io.CopyBuffer(srcConn, destConn, buf)
+		_, err := io.CopyBuffer(srcConn, dest, buf)
 		pool.Put(buf)
 		srcConn.CloseWrite()
 		if hc, ok := destConn.(netutil.HalfCloser); ok {
