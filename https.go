@@ -65,7 +65,7 @@ func (s HTTPSProxy) Start() error {
 				log.Printf("warn: Cannot get SNI, so fallback using `SO_ORIGINAL_DST` or `IP6T_SO_ORIGINAL_DST`")
 				origServer = tc.OrigAddr // IPAddress:Port
 
-				// TODO getting domain from origAddr, then check whether we should use proxy or not
+				// TODO(TD-3): getting domain from origAddr, then check whether we should use proxy or not
 			} else {
 				log.Printf("debug: SNI: %s", origServer)
 				origServer = net.JoinHostPort(origServer, "443")

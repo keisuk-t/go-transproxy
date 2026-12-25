@@ -40,7 +40,7 @@ func (s HTTPProxy) Start() error {
 	proxy.NonproxyHandler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		log.Printf("debug: Accept: %s, %s", req.Host, req.URL)
 		if req.Host == "" {
-			// TODO use origAddr from TCPCon
+			// TODO(TD-2): use origAddr from TCPCon
 			fmt.Fprintln(w, "Cannot handle requests without Host header, e.g., HTTP 1.0")
 			return
 		}

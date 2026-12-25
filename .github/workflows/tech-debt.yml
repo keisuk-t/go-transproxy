@@ -1,0 +1,18 @@
+name: Tech debt
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  todo-check:
+    name: Check debt markers are tracked
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check technical debt markers
+        run: scripts/check-tech-debt.sh

@@ -54,7 +54,7 @@ func (s TCPProxy) Start() error {
 			log.Printf("info: category='TCP-Proxy' remoteAddr='%s' method=CONNECT host='%s'", host, tc.OrigAddr)
 
 			var destConn net.Conn
-			// TODO Convert OrigAddr to domain and check useProxy with domain too?
+			// TODO(TD-4): Convert OrigAddr to domain and check useProxy with domain too?
 			if useProxy(s.NoProxy, strings.Split(tc.OrigAddr, ":")[0]) {
 
 				destConn, err = pdialer.Dial("tcp", tc.OrigAddr)

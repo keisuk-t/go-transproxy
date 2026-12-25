@@ -137,6 +137,10 @@ sudo -E transproxy -private-dns 192.168.0.100 -public-dns 8.8.8.8 -tcp-proxy-dpo
 * HTTPS proxy: `no_proxy` only works with IP Address and CIDR if your https client doesn't support [SNI](https://en.wikipedia.org/wiki/Server_Name_Indication).
 * TCP proxy: `no_proxy` only works with IP Address and CIDR.
 
+## Technical debt
+
+Known technical debt is tracked in [TECH_DEBT.md](TECH_DEBT.md). Every technical debt comment in the code must reference an entry there or a GitHub issue; see that file for the required format. CI enforces this with `scripts/check-tech-debt.sh`, which you can also run locally.
+
 ## Licence
 
 Licensed under the [MIT](/LICENSE) license.

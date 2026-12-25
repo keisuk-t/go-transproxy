@@ -151,7 +151,7 @@ func httpProxyFromRule(noProxy NoProxy) func(*http.Request) (*url.URL, error) {
 }
 
 func useProxy(noProxy NoProxy, target string) bool {
-	// TODO resolve target domain
+	// TODO(TD-1): resolve target domain
 
 	for _, d := range noProxy.Domains {
 		if strings.HasSuffix(target, d) {
