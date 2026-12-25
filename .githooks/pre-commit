@@ -1,0 +1,194 @@
+#!/bin/sh
+set -eu
+
+usage() {
+	cat <<'USAGE'
+Usage: .githooks/pre-commit [--all]
+
+Run pre-commit quality checks for go-transproxy.
+
+Options:
+  --all   Check all tracked files instead of only staged changes.
+  -h      Show this help message.
+USAGE
+}
+
+check_all=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--all)
+			check_all=1
+			;;
+		-h|--help)
+			usage
+			exit 0
+			;;
+		*)
+			printf 'pre-commit: unknown option: %s\n' "$1" >&2
+			usage >&2
+			exit 2
+			;;
+	esac
+	shift
+done
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/go-transproxy-pre-commit.XXXXXX")"
+trap 'rm -rf "$tmp_dir"' EXIT INT TERM
+
+# 1. Whitespace and merge conflict marker check
+if [ "$check_all" -eq 1 ]; then
+	if git grep -n -E '^(<{7} |={7}$|>{7} )' -- . >"$tmp_dir/conflicts.out" 2>/dev/null; then
+		printf 'pre-commit: unresolved merge conflict markers found:\n' >&2
+		cat "$tmp_dir/conflicts.out" >&2
+		exit 1
+	fi
+else
+	if ! git diff --cached --check; then
+		printf 'pre-commit: fix whitespace errors or merge conflict markers above before committing.\n' >&2
+		exit 1
+	fi
+fi
+
+# Collect target files
+if [ "$check_all" -eq 1 ]; then
+	git ls-files >"$tmp_dir/all_files"
+	cp "$tmp_dir/all_files" "$tmp_dir/existing_files"
+else
+	git diff --cached --name-only >"$tmp_dir/all_files"
+	git diff --cached --name-only --diff-filter=ACMR >"$tmp_dir/existing_files"
+fi
+
+if [ ! -s "$tmp_dir/all_files" ]; then
+	exit 0
+fi
+
+# 2. POSIX shell script syntax check
+shell_failed=0
+while IFS= read -r file; do
+	case "$file" in
+		*.sh|.githooks/*)
+			if [ "$check_all" -eq 1 ]; then
+				if ! sh -n "$file"; then
+					shell_failed=1
+				fi
+			else
+				git show ":$file" >"$tmp_dir/script.sh"
+				if ! sh -n "$tmp_dir/script.sh" 2>"$tmp_dir/sh.err"; then
+					printf 'pre-commit: shell syntax error in %s:\n' "$file" >&2
+					sed "s|$tmp_dir/script.sh|$file|g" "$tmp_dir/sh.err" >&2
+					shell_failed=1
+				fi
+			fi
+			;;
+	esac
+done <"$tmp_dir/existing_files"
+
+if [ "$shell_failed" -ne 0 ]; then
+	exit 1
+fi
+
+# Determine whether Go-related files changed
+go_changed=0
+go_mod_changed=0
+while IFS= read -r file; do
+	case "$file" in
+		vendor/*)
+			;;
+		*.go)
+			go_changed=1
+			;;
+		go.mod|go.sum)
+			go_changed=1
+			go_mod_changed=1
+			;;
+	esac
+done <"$tmp_dir/all_files"
+
+if [ "$go_changed" -eq 0 ]; then
+	exit 0
+fi
+
+if ! command -v go >/dev/null 2>&1 || ! command -v gofmt >/dev/null 2>&1; then
+	printf 'pre-commit: go and gofmt must be installed and on PATH to commit Go changes.\n' >&2
+	exit 1
+fi
+
+# 3. Go formatting check (gofmt -s)
+fmt_failed=0
+autocrlf="$(git config --bool core.autocrlf 2>/dev/null || printf 'false')"
+: >"$tmp_dir/unformatted"
+while IFS= read -r file; do
+	case "$file" in
+		vendor/*)
+			continue
+			;;
+		*.go)
+			if [ "$check_all" -eq 1 ]; then
+				if [ "$autocrlf" = "true" ]; then
+					tr -d '\r' <"$file" >"$tmp_dir/orig.go"
+				else
+					cp "$file" "$tmp_dir/orig.go"
+				fi
+			else
+				git show ":$file" >"$tmp_dir/orig.go"
+			fi
+
+			if ! gofmt -s "$tmp_dir/orig.go" >"$tmp_dir/fmt.go" 2>"$tmp_dir/fmt.err"; then
+				printf 'pre-commit: gofmt syntax error in %s:\n' "$file" >&2
+				sed "s|$tmp_dir/orig.go|$file|g" "$tmp_dir/fmt.err" >&2
+				fmt_failed=1
+			elif ! cmp -s "$tmp_dir/orig.go" "$tmp_dir/fmt.go"; then
+				printf '%s\n' "$file" >>"$tmp_dir/unformatted"
+				fmt_failed=1
+			fi
+			;;
+	esac
+done <"$tmp_dir/existing_files"
+
+if [ -s "$tmp_dir/unformatted" ]; then
+	printf 'pre-commit: Go files are not formatted with gofmt -s:\n' >&2
+	while IFS= read -r file; do
+		printf '  %s\n' "$file" >&2
+	done <"$tmp_dir/unformatted"
+	printf 'Run: gofmt -s -w <files>\n' >&2
+fi
+
+if [ "$fmt_failed" -ne 0 ]; then
+	exit 1
+fi
+
+# go-transproxy targets Linux iptables, so cross-check with GOOS=linux on non-Linux hosts.
+export GOOS=linux
+
+# 4. Go module checksum verification
+if [ "$go_mod_changed" -eq 1 ]; then
+	printf 'pre-commit: running go mod verify...\n'
+	go mod verify
+fi
+
+# 5. Go static analysis (go vet)
+printf 'pre-commit: running go vet ./...\n'
+go vet ./...
+
+# 6. Go build check
+printf 'pre-commit: running go build ./...\n'
+go build ./...
+
+# 7. Go tests (execute natively on Linux; compile-check on other host OSes)
+host_os="$(go env GOHOSTOS)"
+if [ "$host_os" = "linux" ]; then
+	printf 'pre-commit: running go test ./...\n'
+	go test ./...
+else
+	printf 'pre-commit: running GOOS=linux go test -exec=true ./... (host OS: %s)\n' "$host_os"
+	go test -exec=true ./...
+fi
+
+# 8. Optional golangci-lint check when installed and configured
+if command -v golangci-lint >/dev/null 2>&1 && { [ -f .golangci.yml ] || [ -f .golangci.yaml ]; }; then
+	printf 'pre-commit: running golangci-lint run ./...\n'
+	golangci-lint run ./...
+fi

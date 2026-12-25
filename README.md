@@ -137,6 +137,33 @@ sudo -E transproxy -private-dns 192.168.0.100 -public-dns 8.8.8.8 -tcp-proxy-dpo
 * HTTPS proxy: `no_proxy` only works with IP Address and CIDR if your https client doesn't support [SNI](https://en.wikipedia.org/wiki/Server_Name_Indication).
 * TCP proxy: `no_proxy` only works with IP Address and CIDR.
 
+## Development
+
+### Pre-commit Hooks
+
+This repository includes Git pre-commit hooks in `.githooks/pre-commit` to enforce code quality before commits.
+
+Enable the hooks after cloning:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The pre-commit hook checks:
+
+* Whitespace issues and unresolved merge conflict markers (`git diff --cached --check`)
+* POSIX shell syntax (`sh -n`) for `.sh` files and `.githooks/*`
+* Go formatting (`gofmt -s`) on staged `.go` files
+* Go module checksum verification (`go mod verify`) when `go.mod` or `go.sum` changes
+* Static analysis (`GOOS=linux go vet ./...`), compilation (`GOOS=linux go build ./...`), and tests (`go test ./...`)
+* `golangci-lint run ./...` automatically if `golangci-lint` is installed and configured
+
+To run all checks across the entire repository manually:
+
+```sh
+./.githooks/pre-commit --all
+```
+
 ## Licence
 
 Licensed under the [MIT](/LICENSE) license.
