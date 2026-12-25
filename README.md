@@ -31,6 +31,16 @@ go build -o transproxy cmd/transproxy/main.go
 chmod +x transproxy
 ```
 
+### Code formatting
+Go sources are formatted with `gofmt -s` and `goimports`, and CI rejects unformatted code.
+Install `goimports` once, then format or check the tree:
+
+```
+go install golang.org/x/tools/cmd/goimports@latest
+./build.sh fmt        # rewrite files in place
+./build.sh fmt-check  # list unformatted files and exit non-zero
+```
+
 ## Usage
 
 ```
