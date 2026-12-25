@@ -131,6 +131,19 @@ If you want to use an application which access to internet using port 5000, run 
 sudo -E transproxy -private-dns 192.168.0.100 -public-dns 8.8.8.8 -tcp-proxy-dports 22,5000
 ```
 
+## Development
+
+Function complexity is checked with [golangci-lint](https://golangci-lint.run/) using the
+`gocyclo` (cyclomatic complexity, limit 15) and `gocognit` (cognitive complexity, limit 20)
+linters configured in `.golangci.yml`. The check runs in CI on every push and pull request.
+To run it locally:
+
+```
+golangci-lint run ./...
+```
+
+If a function exceeds a limit, split it into smaller helpers rather than raising the threshold.
+
 ## Current Limitation
 
 * HTTP proxy: Only works with HTTP host header.

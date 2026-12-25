@@ -85,16 +85,7 @@ func (s *DNSProxy) Start() error {
 		return nil
 	}
 
-	log.Printf("info: Start listener on %s category='DNS-Proxy'", s.ListenAddress)
-	if s.DNSOverHTTPSEnabled {
-		log.Printf("info: Use DNS-over-HTTPS service as public DNS category='DNS-Proxy'")
-	}
-	if !s.DNSOverHTTPSEnabled && s.PublicDNS != "" {
-		log.Printf("info: Use %s as public DNS category='DNS-Proxy'", s.PublicDNS)
-	}
-	if s.PrivateDNS != "" {
-		log.Printf("info: Use %s as private DNS for %s domains category='DNS-Proxy'", s.PrivateDNS, s.NoProxyDomains)
-	}
+	s.logConfig()
 
 	// Prepare external DNS handler
 	provider, err := secop.NewGDNSProvider(s.Endpoint, &secop.GDNSOptions{
@@ -108,8 +99,30 @@ func (s *DNSProxy) Start() error {
 	options := &secop.HandlerOptions{}
 	publicOverHTTPSHandler := secop.NewHandler(provider, options)
 
-	// Setup DNS Handler
-	dnsHandle := func(w dns.ResponseWriter, req *dns.Msg) {
+	dns.HandleFunc(".", s.newDNSHandler(publicOverHTTPSHandler))
+
+	// Start DNS Server
+	s.setupServers()
+	go s.serve()
+
+	return nil
+}
+
+func (s *DNSProxy) logConfig() {
+	log.Printf("info: Start listener on %s category='DNS-Proxy'", s.ListenAddress)
+	if s.DNSOverHTTPSEnabled {
+		log.Printf("info: Use DNS-over-HTTPS service as public DNS category='DNS-Proxy'")
+	}
+	if !s.DNSOverHTTPSEnabled && s.PublicDNS != "" {
+		log.Printf("info: Use %s as public DNS category='DNS-Proxy'", s.PublicDNS)
+	}
+	if s.PrivateDNS != "" {
+		log.Printf("info: Use %s as private DNS for %s domains category='DNS-Proxy'", s.PrivateDNS, s.NoProxyDomains)
+	}
+}
+
+func (s *DNSProxy) newDNSHandler(publicOverHTTPSHandler *secop.Handler) dns.HandlerFunc {
+	return func(w dns.ResponseWriter, req *dns.Msg) {
 		if len(req.Question) == 0 {
 			dns.HandleFailed(w, req)
 			return
@@ -120,13 +133,9 @@ func (s *DNSProxy) Start() error {
 		log.Printf("info: category='DNS-Proxy' remoteAddr='%s' questionName='%s' questionType='%s'", host, req.Question[0].Name, dns.TypeToString[req.Question[0].Qtype])
 
 		// Resolve by proxied private DNS
-		for _, domain := range s.NoProxyDomains {
-			log.Printf("debug: Checking DNS route, request: %s, no_proxy: %s", req.Question[0].Name, domain)
-			if strings.HasSuffix(req.Question[0].Name, domain) {
-				log.Printf("debug: Matched! Routing to private DNS, request: %s, no_proxy: %s", req.Question[0].Name, domain)
-				s.handlePrivate(w, req)
-				return
-			}
+		if s.isNoProxyDomain(req.Question[0].Name) {
+			s.handlePrivate(w, req)
+			return
 		}
 
 		// Resolve by public DNS over HTTPS over http proxy
@@ -138,11 +147,20 @@ func (s *DNSProxy) Start() error {
 		// Resolve by specified public DNS over http proxy
 		s.handlePublic(w, req)
 	}
+}
 
-	dns.HandleFunc(".", dnsHandle)
+func (s *DNSProxy) isNoProxyDomain(name string) bool {
+	for _, domain := range s.NoProxyDomains {
+		log.Printf("debug: Checking DNS route, request: %s, no_proxy: %s", name, domain)
+		if strings.HasSuffix(name, domain) {
+			log.Printf("debug: Matched! Routing to private DNS, request: %s, no_proxy: %s", name, domain)
+			return true
+		}
+	}
+	return false
+}
 
-	// Start DNS Server
-
+func (s *DNSProxy) setupServers() {
 	if s.EnableUDP {
 		s.udpServer = &dns.Server{
 			Addr:       s.ListenAddress,
@@ -157,21 +175,19 @@ func (s *DNSProxy) Start() error {
 			TsigSecret: nil,
 		}
 	}
+}
 
-	go func() {
-		if s.udpServer != nil {
-			if err := s.udpServer.ListenAndServe(); err != nil {
-				log.Fatal("alert: %s", err.Error())
-			}
+func (s *DNSProxy) serve() {
+	if s.udpServer != nil {
+		if err := s.udpServer.ListenAndServe(); err != nil {
+			log.Fatal("alert: %s", err.Error())
 		}
-		if s.tcpServer != nil {
-			if err := s.tcpServer.ListenAndServe(); err != nil {
-				log.Fatal("alert: %s", err.Error())
-			}
+	}
+	if s.tcpServer != nil {
+		if err := s.tcpServer.ListenAndServe(); err != nil {
+			log.Fatal("alert: %s", err.Error())
 		}
-	}()
-
-	return nil
+	}
 }
 
 func (s *DNSProxy) handlePublic(w dns.ResponseWriter, req *dns.Msg) {

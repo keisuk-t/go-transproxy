@@ -1,0 +1,23 @@
+# golangci-lint configuration (v2 format).
+# Run locally with: golangci-lint run ./...
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    # Cyclomatic complexity: number of independent paths through a function.
+    - gocyclo
+    # Cognitive complexity: how hard a function is to read (penalizes nesting).
+    - gocognit
+  settings:
+    gocyclo:
+      min-complexity: 15
+    gocognit:
+      min-complexity: 20
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
